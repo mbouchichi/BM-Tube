@@ -86,13 +86,17 @@ fun BMTubeApp() {
     // Connexion au service de lecture en arrière-plan (Media3)
     var controller by remember { mutableStateOf<MediaController?>(null) }
     DisposableEffect(context) {
-        val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
-        val future = MediaController.Builder(context, token).buildAsync()
-        future.addListener({
-            controller = runCatching { future.get() }.getOrNull()
-        }, MoreExecutors.directExecutor())
+        var ctrlFuture: com.google.common.util.concurrent.ListenableFuture<MediaController>? = null
+        runCatching {
+            val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
+            val future = MediaController.Builder(context, token).buildAsync()
+            ctrlFuture = future
+            future.addListener({
+                controller = runCatching { future.get() }.getOrNull()
+            }, MoreExecutors.directExecutor())
+        }
         onDispose {
-            MediaController.releaseFuture(future)
+            ctrlFuture?.let { MediaController.releaseFuture(it) }
         }
     }
 
@@ -160,7 +164,7 @@ fun BMTubeApp() {
                 if (!searchVisible) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Image(
-                            painter = painterResource(id = R.mipmap.ic_launcher),
+                            painter = painterResource(id = R.drawable.ic_bm_logo),
                             contentDescription = "BM-Tube",
                             modifier = Modifier
                                 .size(30.dp)
