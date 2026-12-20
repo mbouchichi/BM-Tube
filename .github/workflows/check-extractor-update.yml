@@ -1,0 +1,53 @@
+name: Vérification mensuelle du module vidéo
+
+on:
+  schedule:
+    # Le 1er de chaque mois à 08:00 UTC
+    - cron: '0 8 1 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  check-update:
+    name: Vérifier la dernière version du module vidéo
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+
+      - name: Comparer la version actuelle avec la dernière sortie
+        id: check
+        run: |
+          CURRENT=$(grep -oE 'val extractorVersion = "[^"]+"' app/build.gradle.kts | cut -d'"' -f2)
+          LATEST=$(curl -fsSL https://api.github.com/repos/TeamNewPipe/NewPipeExtractor/releases/latest | jq -r '.tag_name')
+
+          echo "Version actuelle : $CURRENT"
+          echo "Dernière version : $LATEST"
+          echo "current=$CURRENT" >> "$GITHUB_OUTPUT"
+          echo "latest=$LATEST" >> "$GITHUB_OUTPUT"
+
+          if [ -n "$LATEST" ] && [ "$LATEST" != "null" ] && [ "$CURRENT" != "$LATEST" ]; then
+            echo "update_available=true" >> "$GITHUB_OUTPUT"
+            sed -i "s/val extractorVersion = \"$CURRENT\"/val extractorVersion = \"$LATEST\"/" app/build.gradle.kts
+          else
+            echo "update_available=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Ouvrir une Pull Request automatique si une mise à jour existe
+        if: steps.check.outputs.update_available == 'true'
+        uses: peter-evans/create-pull-request@v6
+        with:
+          commit-message: "Mise à jour du module vidéo vers ${{ steps.check.outputs.latest }}"
+          branch: "update/extractor-${{ steps.check.outputs.latest }}"
+          title: "Mise à jour mensuelle BM-Tube (${{ steps.check.outputs.latest }})"
+          body: |
+            Une nouvelle version du module de récupération vidéo est disponible.
+
+            - Ancienne version : `${{ steps.check.outputs.current }}`
+            - Nouvelle version : `${{ steps.check.outputs.latest }}`
+
+            Clique sur **Merge pull request** pour lancer automatiquement la compilation du nouvel APK **BM-Tube**.
