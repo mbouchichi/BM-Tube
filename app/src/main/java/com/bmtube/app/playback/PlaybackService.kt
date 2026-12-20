@@ -10,8 +10,8 @@ import androidx.media3.session.MediaSessionService
 import com.bmtube.app.MainActivity
 
 /**
- * Service Android qui maintient la lecture audio/vidéo active
- * même lorsque l'application est en arrière-plan ou l'écran éteint.
+ * Service de lecture en arrière-plan et écran éteint avec contrôles
+ * synchronisés sur l'écran verrouillé et les écouteurs Bluetooth.
  */
 class PlaybackService : MediaSessionService() {
 
@@ -45,6 +45,13 @@ class PlaybackService : MediaSessionService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
         return mediaSession
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val player = mediaSession?.player
+        if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
+            stopSelf()
+        }
     }
 
     override fun onDestroy() {

@@ -15,15 +15,24 @@ import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import java.util.concurrent.TimeUnit
 
 private class OkHttpDownloader : Downloader() {
+    private val defaultUserAgent =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0"
+
     private val client = OkHttpClient.Builder()
         .readTimeout(30, TimeUnit.SECONDS)
         .connectTimeout(20, TimeUnit.SECONDS)
+        .followRedirects(true)
         .build()
 
     override fun execute(request: ExtractorRequest): ExtractorResponse {
         val builder = Request.Builder().url(request.url())
+        var hasUserAgent = false
         request.headers().forEach { (key, values) ->
+            if (key.equals("User-Agent", ignoreCase = true)) hasUserAgent = true
             values.forEach { value -> builder.addHeader(key, value) }
+        }
+        if (!hasUserAgent) {
+            builder.addHeader("User-Agent", defaultUserAgent)
         }
         val body = request.dataToSend()?.toRequestBody()
         builder.method(request.httpMethod(), if (request.httpMethod() == "POST") body else null)
@@ -57,6 +66,19 @@ object StreamRepository {
         }
     }
 
+    private fun StreamInfoItem.toVideoItem(): VideoItem {
+        return VideoItem(
+            id = url.substringAfter("v=").substringBefore("&").ifBlank { url.hashCode().toString() },
+            title = name.orEmpty(),
+            channelName = uploaderName.orEmpty(),
+            channelUrl = uploaderUrl.orEmpty(),
+            viewsText = if (viewCount > 0) formatViews(viewCount) else "",
+            durationSec = duration.coerceAtLeast(0),
+            url = url,
+            thumbnailUrl = thumbnails.maxByOrNull { it.width }?.url.orEmpty()
+        )
+    }
+
     suspend fun searchVideos(query: String): Result<List<VideoItem>> = withContext(Dispatchers.IO) {
         runCatching {
             ensureInit()
@@ -65,17 +87,22 @@ object StreamRepository {
             extractor.initialPage.items
                 .filterIsInstance<StreamInfoItem>()
                 .take(25)
-                .map { item ->
-                    VideoItem(
-                        id = item.url.substringAfter("v=").substringBefore("&"),
-                        title = item.name.orEmpty(),
-                        channelName = item.uploaderName.orEmpty(),
-                        viewsText = if (item.viewCount > 0) formatViews(item.viewCount) else "",
-                        durationSec = item.duration.coerceAtLeast(0),
-                        url = item.url,
-                        thumbnailUrl = item.thumbnails.maxByOrNull { it.width }?.url.orEmpty()
-                    )
-                }
+                .map { it.toVideoItem() }
+        }
+    }
+
+    suspend fun fetchChannelVideos(channelUrl: String): Result<List<VideoItem>> = withContext(Dispatchers.IO) {
+        runCatching {
+            ensureInit()
+            val channel = ServiceList.YouTube.getChannelExtractor(channelUrl)
+            channel.fetchPage()
+            val firstTab = channel.tabs.firstOrNull() ?: return@runCatching emptyList()
+            val tabExtractor = ServiceList.YouTube.getChannelTabExtractor(firstTab)
+            tabExtractor.fetchPage()
+            tabExtractor.initialPage.items
+                .filterIsInstance<StreamInfoItem>()
+                .take(20)
+                .map { it.toVideoItem() }
         }
     }
 
@@ -86,18 +113,28 @@ object StreamRepository {
             val bestAudio = info.audioStreams
                 .maxByOrNull { it.averageBitrate }
                 ?.content
-            val bestVideo = info.videoStreams
+            val bestMuxedVideo = info.videoStreams
                 .filter { it.height <= 1080 }
                 .maxByOrNull { it.height }
                 ?.content
+            val bestVideoWithSound = bestMuxedVideo
+                ?: info.hlsUrl?.takeIf { it.isNotBlank() }
+                ?: info.dashMpdUrl?.takeIf { it.isNotBlank() }
+
+            val related = info.relatedItems
+                .filterIsInstance<StreamInfoItem>()
+                .take(12)
+                .map { it.toVideoItem() }
 
             ResolvedStream(
                 title = info.name.orEmpty(),
                 channelName = info.uploaderName.orEmpty(),
+                channelUrl = info.uploaderUrl.orEmpty(),
                 durationSec = info.duration.coerceAtLeast(0),
                 thumbnailUrl = info.thumbnails.maxByOrNull { it.width }?.url.orEmpty(),
-                audioStreamUrl = bestAudio,
-                videoStreamUrl = bestVideo
+                audioStreamUrl = bestAudio ?: bestVideoWithSound,
+                videoStreamUrl = bestVideoWithSound ?: bestAudio,
+                relatedItems = related
             )
         }
     }
@@ -108,5 +145,14 @@ object StreamRepository {
             count >= 1_000 -> String.format("%.0f k vues", count / 1_000.0)
             else -> "$count vues"
         }
+    }
+
+    fun formatDuration(sec: Long): String {
+        if (sec <= 0) return ""
+        val h = sec / 3600
+        val m = (sec % 3600) / 60
+        val s = sec % 60
+        return if (h > 0) String.format("%d:%02d:%02d", h, m, s)
+        else String.format("%d:%02d", m, s)
     }
 }

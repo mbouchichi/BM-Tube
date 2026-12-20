@@ -3,8 +3,8 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-// Version du module de récupération vidéo (mise à jour mensuelle automatique via GitHub Actions)
-val extractorVersion = "v0.24.2"
+// Version du module de récupération vidéo (vérifiée automatiquement chaque mois)
+val extractorVersion = "v0.27.1"
 
 android {
     namespace = "com.bmtube.app"
@@ -14,8 +14,8 @@ android {
         applicationId = "com.bmtube.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.0.1"
+        versionCode = 4
+        versionName = "2.0.0"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -88,22 +88,21 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.9.0")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
-    implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
 
-    // Lecture vidéo & audio en arrière-plan / écran éteint (AndroidX Media3)
+    // Lecture vidéo & audio en arrière-plan / écran éteint
     implementation("androidx.media3:media3-exoplayer:1.3.1")
     implementation("androidx.media3:media3-exoplayer-dash:1.3.1")
     implementation("androidx.media3:media3-exoplayer-hls:1.3.1")
     implementation("androidx.media3:media3-session:1.3.1")
     implementation("androidx.media3:media3-ui:1.3.1")
 
-    // Réseau, images & coroutines
+    // Réseau, images & tâches en arrière-plan
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("io.coil-kt:coil-compose:2.6.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 
-    // Module de récupération vidéo (version vérifiée automatiquement chaque mois)
+    // Module de récupération vidéo
     implementation("com.github.TeamNewPipe:NewPipeExtractor:$extractorVersion")
 }
