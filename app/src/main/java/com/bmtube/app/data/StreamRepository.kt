@@ -29,14 +29,30 @@ private class OkHttpDownloader : Downloader() {
     override fun execute(request: ExtractorRequest): ExtractorResponse {
         val builder = Request.Builder().url(request.url())
         var hasUserAgent = false
+        var hasAcceptLang = false
         request.headers().forEach { (key, values) ->
             if (key.equals("User-Agent", ignoreCase = true)) hasUserAgent = true
+            if (key.equals("Accept-Language", ignoreCase = true)) {
+                hasAcceptLang = true
+                return@forEach
+            }
             values.forEach { value -> builder.addHeader(key, value) }
         }
         if (!hasUserAgent) {
             builder.addHeader("User-Agent", BM_USER_AGENT)
         }
-        val body = request.dataToSend()?.toRequestBody()
+        builder.addHeader("Accept-Language", "fr-MA,fr;q=0.9,ar-MA;q=0.8,ar;q=0.7")
+
+        val rawBytes = request.dataToSend()
+        val patchedBytes = if (rawBytes != null && request.url().contains("youtubei/v1/")) {
+            val json = String(rawBytes, Charsets.UTF_8)
+                .replace(Regex(""""hl"\s*:\s*"en(?:-[A-Z]{2})?""""), ""hl":"fr"")
+                .replace(Regex(""""gl"\s*:\s*"(?:US|GB)""""), ""gl":"MA"")
+            json.toByteArray(Charsets.UTF_8)
+        } else {
+            rawBytes
+        }
+        val body = patchedBytes?.toRequestBody()
         builder.method(request.httpMethod(), if (request.httpMethod() == "POST") body else null)
 
         client.newCall(builder.build()).execute().use { resp ->
@@ -63,7 +79,7 @@ object StreamRepository {
                 if (!initialized) {
                     NewPipe.init(
                         OkHttpDownloader(),
-                        Localization("fr", "MA"),
+                        Localization("fr", "FR"),
                         ContentCountry("MA")
                     )
                     initialized = true
