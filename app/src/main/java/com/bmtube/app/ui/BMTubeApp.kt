@@ -1484,7 +1484,7 @@ fun BMTubeApp(
                                         // Puces filtres Bibliothèque façon YT Music
                                         item {
                                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                listOf("Playlists", "Hors-ligne", "Abonnements").forEachIndexed { idx, label ->
+                                                itemsIndexed(listOf("Playlists", "Hors-ligne", "Abonnements")) { idx, label ->
                                                     val sel = libFilter == idx
                                                     Surface(
                                                         color = if (sel) Color.White else BmPillBg,

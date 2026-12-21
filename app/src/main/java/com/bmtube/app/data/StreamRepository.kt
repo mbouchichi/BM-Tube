@@ -29,13 +29,9 @@ private class OkHttpDownloader : Downloader() {
     override fun execute(request: ExtractorRequest): ExtractorResponse {
         val builder = Request.Builder().url(request.url())
         var hasUserAgent = false
-        var hasAcceptLang = false
         request.headers().forEach { (key, values) ->
             if (key.equals("User-Agent", ignoreCase = true)) hasUserAgent = true
-            if (key.equals("Accept-Language", ignoreCase = true)) {
-                hasAcceptLang = true
-                return@forEach
-            }
+            if (key.equals("Accept-Language", ignoreCase = true)) return@forEach
             values.forEach { value -> builder.addHeader(key, value) }
         }
         if (!hasUserAgent) {
@@ -45,9 +41,11 @@ private class OkHttpDownloader : Downloader() {
 
         val rawBytes = request.dataToSend()
         val patchedBytes = if (rawBytes != null && request.url().contains("youtubei/v1/")) {
+            val hlRegex = Regex("\"hl\"\\s*:\\s*\"en(?:-[A-Z]{2})?\"")
+            val glRegex = Regex("\"gl\"\\s*:\\s*\"(?:US|GB)\"")
             val json = String(rawBytes, Charsets.UTF_8)
-                .replace(Regex(""""hl"\s*:\s*"en(?:-[A-Z]{2})?""""), ""hl":"fr"")
-                .replace(Regex(""""gl"\s*:\s*"(?:US|GB)""""), ""gl":"MA"")
+                .replace(hlRegex, "\"hl\":\"fr\"")
+                .replace(glRegex, "\"gl\":\"MA\"")
             json.toByteArray(Charsets.UTF_8)
         } else {
             rawBytes
