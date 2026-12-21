@@ -1,6 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bm_bg">#0F0F12</color>
-    <color name="bm_surface">#18181B</color>
-    <color name="bm_red">#FF2626</color>
-    <color name="bm_emerald">#10B981</color>
+    <color name="ic_launcher_background">#101012</color>
 </resources>

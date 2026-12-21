@@ -60,7 +60,11 @@ enum class BmTab(val label: String) {
     YOU("Vous")
 }
 
-private val HOME_CHIPS = listOf("Pour toi", "Tendances Maroc", "Musique", "Mix", "Podcasts")
+private val HOME_CHIPS = listOf(
+    "Pour toi", "Podcasts", "Énergie", "Bonne humeur", "Détente",
+    "Sport", "Pour la route", "Fête", "Concentration", "Romance",
+    "Triste", "Sommeil", "Concerts", "Tendances Maroc"
+)
 private val SPEED_STEPS = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
 
 @Composable
@@ -95,7 +99,7 @@ fun BMTubeApp(
     var likes by remember { mutableStateOf(store.getLikes()) }
     var playlists by remember { mutableStateOf(store.getPlaylists()) }
     var resumeEntries by remember { mutableStateOf(store.getResumeEntries()) }
-    var offlineTracks by remember { mutableStateOf(AudioDownloader.listOfflineTracks(context)) }
+    var offlineTracks by remember { mutableStateOf(MediaProcessor.listAllOfflineMedia(context)) }
 
     var searchVisible by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf(store.getLastSearch()) }
@@ -119,6 +123,9 @@ fun BMTubeApp(
     var watchOpen by remember { mutableStateOf(false) }
     var isPlaying by remember { mutableStateOf(false) }
     var repeatOne by remember { mutableStateOf(false) }
+    var shuffleEnabled by remember { mutableStateOf(false) }
+    var selectedQualityLabel by remember { mutableStateOf("Auto") }
+    var isDownloading by remember { mutableStateOf(false) }
     var playbackSpeed by remember { mutableStateOf(1f) }
     var streamLoading by remember { mutableStateOf(false) }
     var playerError by remember { mutableStateOf<String?>(null) }
@@ -254,6 +261,7 @@ fun BMTubeApp(
         val cur = currentVideo ?: return
         val qIdx = playbackQueue.indexOfFirst { it.id == cur.id }
         val nextItem = when {
+            shuffleEnabled && playbackQueue.size > 1 -> playbackQueue.filterNot { it.id == cur.id }.randomOrNull()
             qIdx >= 0 && playbackQueue.size > 1 -> playbackQueue[(qIdx + 1) % playbackQueue.size]
             relatedVideos.isNotEmpty() -> relatedVideos.first()
             else -> null
@@ -363,12 +371,10 @@ fun BMTubeApp(
         feedLoading = true
         feedError = null
         scope.launch {
-            val result = when (chip) {
-                "Tendances Maroc" -> StreamRepository.fetchTrendingMorocco()
-                "Musique" -> StreamRepository.searchVideos("musique marocaine et internationale")
-                "Mix" -> StreamRepository.searchVideos("mix musique focus chill")
-                "Podcasts" -> StreamRepository.searchVideos("podcast francais maroc")
-                else -> StreamRepository.searchVideos(store.getLastSearch().ifBlank { "musique calme focus" })
+            val result = if (chip == "Pour toi") {
+                StreamRepository.searchVideos(store.getLastSearch().ifBlank { "musique marocaine et internationale 2026" })
+            } else {
+                StreamRepository.fetchMoodFeed(chip)
             }
             result
                 .onSuccess { feedVideos = it }
@@ -419,13 +425,17 @@ fun BMTubeApp(
     if (inPipMode && currentVideo != null) {
         WatchPlayerScreen(
             video = currentVideo!!,
+            stream = currentStream,
             controller = controller,
             audioOnly = false,
+            selectedQualityLabel = selectedQualityLabel,
             isPlaying = isPlaying,
             isLoadingStream = streamLoading,
+            isDownloading = isDownloading,
             playerError = playerError,
             isLiked = false,
             isSubscribed = false,
+            shuffleEnabled = shuffleEnabled,
             repeatOne = repeatOne,
             playbackSpeed = playbackSpeed,
             sleepMinutesRemaining = 0,
@@ -433,12 +443,16 @@ fun BMTubeApp(
             onMinimize = {},
             onRetry = { playVideo(currentVideo!!) },
             onToggleAudioVideo = {},
+            onSelectQuality = { _, _ -> },
             onToggleLike = {},
             onToggleSubscribe = {},
+            onToggleShuffle = {},
             onToggleRepeat = {},
             onCycleSpeed = {},
             onAddToPlaylist = {},
-            onDownloadAudio = {},
+            onDownloadAudioOption = {},
+            onDownloadVideoOption = {},
+            onDownloadSubtitleOption = {},
             onCycleSleepTimer = {},
             onEnterPip = {},
             onPlayRelated = {}
@@ -582,7 +596,7 @@ fun BMTubeApp(
                                 activeTab = tab
                                 watchOpen = false
                                 if (tab == BmTab.OFFLINE) {
-                                    offlineTracks = AudioDownloader.listOfflineTracks(context)
+                                    offlineTracks = MediaProcessor.listAllOfflineMedia(context)
                                     playlists = store.getPlaylists()
                                 }
                             },
@@ -608,13 +622,17 @@ fun BMTubeApp(
                 val chUrl = currentStream?.channelUrl?.ifBlank { v.channelUrl } ?: v.channelUrl
                 WatchPlayerScreen(
                     video = v,
+                    stream = currentStream,
                     controller = controller,
                     audioOnly = audioOnly,
+                    selectedQualityLabel = selectedQualityLabel,
                     isPlaying = isPlaying,
                     isLoadingStream = streamLoading,
+                    isDownloading = isDownloading,
                     playerError = playerError,
                     isLiked = likes.contains(v.id),
                     isSubscribed = subscriptions.any { it.name.equals(chName, ignoreCase = true) },
+                    shuffleEnabled = shuffleEnabled,
                     repeatOne = repeatOne,
                     playbackSpeed = playbackSpeed,
                     sleepMinutesRemaining = sleepMinutes,
@@ -622,8 +640,27 @@ fun BMTubeApp(
                     onMinimize = { watchOpen = false },
                     onRetry = { playVideo(v, openWatch = true) },
                     onToggleAudioVideo = { toggleAudioVideoMode() },
+                    onSelectQuality = { label, opt ->
+                        val savedPos = controller?.currentPosition ?: 0L
+                        if (opt == null && label == "Audio seul") {
+                            audioOnly = true
+                            store.setAudioOnly(true)
+                            currentStream?.let { st ->
+                                val aUrl = st.audioStreamUrl ?: st.videoStreamUrl
+                                if (!aUrl.isNullOrBlank()) startMediaUri(aUrl, st.title, st.channelName, st.thumbnailUrl, savedPos)
+                            }
+                        } else if (opt != null) {
+                            audioOnly = false
+                            store.setAudioOnly(false)
+                            selectedQualityLabel = label
+                            currentStream?.let { st ->
+                                startMediaUri(opt.videoUrl, st.title, st.channelName, st.thumbnailUrl, savedPos)
+                            }
+                        }
+                    },
                     onToggleLike = { likes = store.toggleLike(v.id) },
                     onToggleSubscribe = { subscriptions = store.toggleSubscription(chName, chUrl) },
+                    onToggleShuffle = { shuffleEnabled = !shuffleEnabled },
                     onToggleRepeat = {
                         repeatOne = !repeatOne
                         controller?.repeatMode = if (repeatOne) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
@@ -634,14 +671,39 @@ fun BMTubeApp(
                         controller?.setPlaybackSpeed(playbackSpeed)
                     },
                     onAddToPlaylist = { showAddToPlaylistDialog = true },
-                    onDownloadAudio = {
-                        val audioUrl = currentStream?.audioStreamUrl
-                        if (audioUrl.isNullOrBlank()) {
-                            Toast.makeText(context, "Flux audio indisponible", Toast.LENGTH_SHORT).show()
-                        } else {
-                            AudioDownloader.enqueueAudioDownload(context, v.title, audioUrl, wifiOnlyDl, currentStream?.audioExt ?: "m4a")
-                                .onSuccess { Toast.makeText(context, "Téléchargement audio lancé", Toast.LENGTH_SHORT).show() }
-                                .onFailure { Toast.makeText(context, "Échec du téléchargement", Toast.LENGTH_SHORT).show() }
+                    onDownloadAudioOption = { opt ->
+                        isDownloading = true
+                        Toast.makeText(context, "Téléchargement ${opt.label} lancé…", Toast.LENGTH_SHORT).show()
+                        scope.launch {
+                            MediaProcessor.downloadAudioOption(context, v.title, opt)
+                                .onSuccess {
+                                    offlineTracks = MediaProcessor.listAllOfflineMedia(context)
+                                    Toast.makeText(context, "Audio enregistré : ${it.name}", Toast.LENGTH_SHORT).show()
+                                }
+                                .onFailure { Toast.makeText(context, "Échec : ${it.localizedMessage?.take(60)}", Toast.LENGTH_SHORT).show() }
+                            isDownloading = false
+                        }
+                    },
+                    onDownloadVideoOption = { opt ->
+                        isDownloading = true
+                        Toast.makeText(context, "Téléchargement ${opt.label} lancé…", Toast.LENGTH_SHORT).show()
+                        scope.launch {
+                            MediaProcessor.downloadVideoOption(context, v.title, opt)
+                                .onSuccess {
+                                    offlineTracks = MediaProcessor.listAllOfflineMedia(context)
+                                    Toast.makeText(context, "Vidéo enregistrée : ${it.name}", Toast.LENGTH_SHORT).show()
+                                }
+                                .onFailure { Toast.makeText(context, "Échec : ${it.localizedMessage?.take(60)}", Toast.LENGTH_SHORT).show() }
+                            isDownloading = false
+                        }
+                    },
+                    onDownloadSubtitleOption = { sub ->
+                        isDownloading = true
+                        scope.launch {
+                            MediaProcessor.downloadSubtitle(context, v.title, sub)
+                                .onSuccess { Toast.makeText(context, "Sous-titres enregistrés (${sub.displayName})", Toast.LENGTH_SHORT).show() }
+                                .onFailure { Toast.makeText(context, "Sous-titres indisponibles", Toast.LENGTH_SHORT).show() }
+                            isDownloading = false
                         }
                     },
                     onCycleSleepTimer = {
@@ -911,9 +973,9 @@ fun BMTubeApp(
                                                     color = BmSurface,
                                                     shape = RoundedCornerShape(12.dp),
                                                     modifier = Modifier.fillMaxWidth().clickable {
-                                                        val offQueue = offlineTracks.map { t -> VideoItem(t.fileName, t.title, "Hors-ligne", isOffline = true, localPath = t.filePath) }
+                                                        val offQueue = offlineTracks.map { t -> VideoItem(t.fileName, t.title, if (t.isVideo) "Vidéo hors-ligne" else "Audio hors-ligne", isOffline = true, isVideoOffline = t.isVideo, localPath = t.filePath) }
                                                         playVideo(
-                                                            VideoItem(track.fileName, track.title, "Hors-ligne", isOffline = true, localPath = track.filePath),
+                                                            VideoItem(track.fileName, track.title, if (track.isVideo) "Vidéo hors-ligne" else "Audio hors-ligne", isOffline = true, isVideoOffline = track.isVideo, localPath = track.filePath),
                                                             queue = offQueue
                                                         )
                                                     }
@@ -927,7 +989,7 @@ fun BMTubeApp(
                                                         }
                                                         IconButton(onClick = {
                                                             AudioDownloader.deleteTrack(track.filePath)
-                                                            offlineTracks = AudioDownloader.listOfflineTracks(context)
+                                                            offlineTracks = MediaProcessor.listAllOfflineMedia(context)
                                                         }) {
                                                             Icon(Icons.Rounded.Delete, contentDescription = "Supprimer", tint = BmTextSecondary)
                                                         }

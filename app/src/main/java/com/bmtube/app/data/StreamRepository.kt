@@ -16,10 +16,10 @@ import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import java.util.concurrent.TimeUnit
 
-private class OkHttpDownloader : Downloader() {
-    private val defaultUserAgent =
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0"
+const val BM_USER_AGENT =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0"
 
+private class OkHttpDownloader : Downloader() {
     private val client = OkHttpClient.Builder()
         .readTimeout(30, TimeUnit.SECONDS)
         .connectTimeout(20, TimeUnit.SECONDS)
@@ -34,7 +34,7 @@ private class OkHttpDownloader : Downloader() {
             values.forEach { value -> builder.addHeader(key, value) }
         }
         if (!hasUserAgent) {
-            builder.addHeader("User-Agent", defaultUserAgent)
+            builder.addHeader("User-Agent", BM_USER_AGENT)
         }
         val body = request.dataToSend()?.toRequestBody()
         builder.method(request.httpMethod(), if (request.httpMethod() == "POST") body else null)
@@ -73,11 +73,15 @@ object StreamRepository {
     }
 
     private fun StreamInfoItem.toVideoItem(): VideoItem {
+        val avatar = runCatching { uploaderAvatars.maxByOrNull { it.width }?.url.orEmpty() }.getOrDefault("")
+        val uploadDate = runCatching { textualUploadDate.orEmpty() }.getOrDefault("")
         return VideoItem(
             id = url.substringAfter("v=").substringBefore("&").ifBlank { url.hashCode().toString() },
             title = name.orEmpty(),
             channelName = uploaderName.orEmpty(),
             channelUrl = uploaderUrl.orEmpty(),
+            uploaderAvatarUrl = avatar,
+            uploadDateText = uploadDate,
             viewsText = if (viewCount > 0) formatViews(viewCount) else "",
             durationSec = duration.coerceAtLeast(0),
             url = url,
@@ -97,6 +101,25 @@ object StreamRepository {
         }
     }
 
+    suspend fun fetchMoodFeed(mood: String): Result<List<VideoItem>> = withContext(Dispatchers.IO) {
+        when (mood) {
+            "Tendances Maroc" -> fetchTrendingMorocco()
+            "Podcasts" -> searchVideos("podcast maroc francais business tech")
+            "Énergie" -> searchVideos("musique energie hit 2026 maroc")
+            "Bonne humeur" -> searchVideos("bonne humeur feel good music")
+            "Détente" -> searchVideos("musique detente chill acoustique")
+            "Sport" -> searchVideos("workout music cardio gym mix")
+            "Pour la route" -> searchVideos("road trip driving music mix")
+            "Fête" -> searchVideos("party club dance mix")
+            "Concentration" -> searchVideos("focus lofi study music")
+            "Romance" -> searchVideos("chansons romantiques amour")
+            "Triste" -> searchVideos("musique triste calme piano")
+            "Sommeil" -> searchVideos("sleep ambient calm rain music")
+            "Concerts" -> searchVideos("concert live complet maroc")
+            else -> searchVideos("musique marocaine et internationale 2026")
+        }
+    }
+
     suspend fun fetchTrendingMorocco(): Result<List<VideoItem>> = withContext(Dispatchers.IO) {
         runCatching {
             ensureInit()
@@ -107,7 +130,6 @@ object StreamRepository {
                 .take(25)
                 .map { it.toVideoItem() }
         }.recoverCatching {
-            // Repli propre si le flux Tendances est indisponible
             searchVideos("tendances maroc musique").getOrThrow()
         }
     }
@@ -127,16 +149,110 @@ object StreamRepository {
         }
     }
 
+    private fun estimateBytes(durationSec: Long, kbps: Int): Long {
+        if (durationSec <= 0L || kbps <= 0) return 0L
+        return (durationSec * kbps * 1000L) / 8L
+    }
+
     suspend fun resolveStream(videoUrl: String): Result<ResolvedStream> = withContext(Dispatchers.IO) {
         runCatching {
             ensureInit()
             val info = StreamInfo.getInfo(ServiceList.YouTube, videoUrl)
-            val chosenAudio = info.audioStreams
-                .filter { it.format?.suffix.equals("m4a", ignoreCase = true) || it.format?.mimeType?.contains("mp4", ignoreCase = true) == true }
-                .maxByOrNull { it.averageBitrate }
-                ?: info.audioStreams.maxByOrNull { it.averageBitrate }
-            val bestAudio = chosenAudio?.content
+            val dur = info.duration.coerceAtLeast(0)
+
+            // Choix du meilleur flux audio natif (M4A prioritaire pour compatibilité universelle)
+            val sortedAudio = info.audioStreams.sortedByDescending { it.averageBitrate }
+            val bestM4a = sortedAudio.firstOrNull {
+                it.format?.suffix.equals("m4a", ignoreCase = true) ||
+                    it.format?.mimeType?.contains("mp4", ignoreCase = true) == true
+            }
+            val chosenAudio = bestM4a ?: sortedAudio.firstOrNull()
+            val bestAudioUrl = chosenAudio?.content
             val audioExt = chosenAudio?.format?.suffix?.lowercase()?.takeIf { it.isNotBlank() } ?: "m4a"
+
+            // Options de téléchargement AUDIO (M4A/OPUS natif + conversions MP3 320/256/160 kbps)
+            val audioOpts = mutableListOf<AudioOption>()
+            sortedAudio.take(2).forEach { a ->
+                val ext = a.format?.suffix?.uppercase()?.ifBlank { "M4A" } ?: "M4A"
+                val br = a.averageBitrate.coerceAtLeast(64)
+                audioOpts += AudioOption(
+                    label = "$ext $br kbps",
+                    format = ext.lowercase(),
+                    bitrateKbps = br,
+                    estimatedSizeBytes = estimateBytes(dur, br),
+                    streamUrl = a.content,
+                    needsMp3Transcode = false
+                )
+            }
+            if (!bestAudioUrl.isNullOrBlank()) {
+                listOf(320, 256, 160).forEach { br ->
+                    audioOpts += AudioOption(
+                        label = "MP3 $br kbps",
+                        format = "mp3",
+                        bitrateKbps = br,
+                        estimatedSizeBytes = estimateBytes(dur, br),
+                        streamUrl = bestAudioUrl,
+                        needsMp3Transcode = true
+                    )
+                }
+            }
+
+            // Options de résolution VIDÉO (muxés + flux adaptatifs fusionnés audio+vidéo pour 480p/720p/1080p HD)
+            val videoByHeight = linkedMapOf<Int, VideoOption>()
+            info.videoStreams
+                .filter { it.height in 144..1080 }
+                .sortedByDescending { it.height }
+                .forEach { v ->
+                    val h = v.height
+                    if (!videoByHeight.containsKey(h)) {
+                        val approxKbps = when {
+                            h >= 1080 -> 3800
+                            h >= 720 -> 2000
+                            h >= 480 -> 1000
+                            h >= 360 -> 600
+                            h >= 240 -> 350
+                            else -> 200
+                        }
+                        videoByHeight[h] = VideoOption(
+                            label = if (h >= 720) "${h}p HD" else "${h}p",
+                            height = h,
+                            format = v.format?.suffix?.lowercase()?.ifBlank { "mp4" } ?: "mp4",
+                            estimatedSizeBytes = estimateBytes(dur, approxKbps),
+                            videoUrl = v.content,
+                            audioUrl = null,
+                            needsMerge = false
+                        )
+                    }
+                }
+            info.videoOnlyStreams
+                .filter { it.height in 144..1080 && (it.format?.suffix.equals("mp4", true) || it.format?.mimeType?.contains("mp4", true) == true) }
+                .sortedByDescending { it.height }
+                .forEach { v ->
+                    val h = v.height
+                    if (!videoByHeight.containsKey(h) && !bestAudioUrl.isNullOrBlank()) {
+                        val approxKbps = when {
+                            h >= 1080 -> 4000
+                            h >= 720 -> 2100
+                            h >= 480 -> 1100
+                            h >= 360 -> 650
+                            h >= 240 -> 380
+                            else -> 220
+                        }
+                        videoByHeight[h] = VideoOption(
+                            label = if (h >= 720) "${h}p HD" else "${h}p",
+                            height = h,
+                            format = "mp4",
+                            estimatedSizeBytes = estimateBytes(dur, approxKbps),
+                            videoUrl = v.content,
+                            audioUrl = bestAudioUrl,
+                            needsMerge = true
+                        )
+                    }
+                }
+
+            val videoOpts = videoByHeight.values.sortedByDescending { it.height }
+
+            // Meilleur flux direct pour la lecture immédiate
             val bestMuxedVideo = info.videoStreams
                 .filter { it.height <= 1080 }
                 .maxByOrNull { it.height }
@@ -145,23 +261,54 @@ object StreamRepository {
                 ?: info.hlsUrl?.takeIf { it.isNotBlank() }
                 ?: info.dashMpdUrl?.takeIf { it.isNotBlank() }
 
+            // Sous-titres disponibles (fr/en/ar en priorité)
+            val subs = runCatching {
+                info.subtitles.mapNotNull { st ->
+                    val u = st.content ?: return@mapNotNull null
+                    val code = st.languageTag.orEmpty().ifBlank { "und" }
+                    SubtitleOption(
+                        languageCode = code,
+                        displayName = if (st.isAutoGenerated) "$code (auto)" else code,
+                        url = u,
+                        formatExt = st.format?.suffix?.lowercase()?.ifBlank { "vtt" } ?: "vtt",
+                        isAutoGenerated = st.isAutoGenerated
+                    )
+                }.distinctBy { it.languageCode + it.isAutoGenerated }
+            }.getOrDefault(emptyList())
+
             val related = info.relatedItems
                 .filterIsInstance<StreamInfoItem>()
                 .take(15)
                 .map { it.toVideoItem() }
 
+            val uploaderAvatar = runCatching { info.uploaderAvatars.maxByOrNull { it.width }?.url.orEmpty() }.getOrDefault("")
+            val uploadDate = runCatching { info.textualUploadDate.orEmpty() }.getOrDefault("")
+            val viewsStr = if (info.viewCount > 0) formatViews(info.viewCount) else ""
+
             ResolvedStream(
                 title = info.name.orEmpty(),
                 channelName = info.uploaderName.orEmpty(),
                 channelUrl = info.uploaderUrl.orEmpty(),
-                durationSec = info.duration.coerceAtLeast(0),
+                uploaderAvatarUrl = uploaderAvatar,
+                uploadDateText = uploadDate,
+                viewsText = viewsStr,
+                durationSec = dur,
                 thumbnailUrl = info.thumbnails.maxByOrNull { it.width }?.url.orEmpty(),
-                audioStreamUrl = bestAudio ?: bestVideoWithSound,
+                audioStreamUrl = bestAudioUrl ?: bestVideoWithSound,
                 audioExt = audioExt,
-                videoStreamUrl = bestVideoWithSound ?: bestAudio,
+                videoStreamUrl = bestVideoWithSound ?: bestAudioUrl,
+                audioOptions = audioOpts,
+                videoOptions = videoOpts,
+                subtitleOptions = subs,
                 relatedItems = related
             )
         }
+    }
+
+    fun formatSize(bytes: Long): String {
+        if (bytes <= 0L) return "—"
+        val mb = bytes / (1024.0 * 1024.0)
+        return if (mb >= 100) String.format("%.0f Mo", mb) else String.format("%.1f Mo", mb)
     }
 
     private fun formatViews(count: Long): String {

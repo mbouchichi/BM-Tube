@@ -14,8 +14,8 @@ android {
         applicationId = "com.bmtube.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 6
-        versionName = "3.1.0"
+        versionCode = 7
+        versionName = "4.0.0"
 
     }
 
@@ -103,4 +103,7 @@ dependencies {
 
     // Module de récupération vidéo
     implementation("com.github.TeamNewPipe:NewPipeExtractor:$extractorVersion")
+
+    // Conversion MP3 (160/256/320 kbps) et fusion audio+vidéo HD (480p/720p/1080p)
+    implementation("com.moizhassan.ffmpeg:ffmpeg-kit-16kb:6.1.1")
 }

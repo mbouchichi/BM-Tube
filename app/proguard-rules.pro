@@ -1,7 +1,11 @@
-# Règles R8 / ProGuard pour BM-Tube v3.1
+# Règles R8 / ProGuard pour BM-Tube v4.0
 -keep class com.bmtube.app.data.** { *; }
 -keep class org.schabi.newpipe.extractor.** { *; }
 -dontwarn org.schabi.newpipe.extractor.**
+
+# FFmpegKit 16KB (conversion MP3 & fusion HD)
+-keep class com.arthenica.ffmpegkit.** { *; }
+-dontwarn com.arthenica.ffmpegkit.**
 
 # Rhino (JavaScript engine utilisé par NewPipeExtractor)
 -keep class org.mozilla.javascript.** { *; }
