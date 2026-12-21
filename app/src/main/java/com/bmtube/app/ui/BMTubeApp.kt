@@ -389,7 +389,7 @@ fun BMTubeApp(
         feedError = null
         scope.launch {
             val result = if (chip == "Pour toi") {
-                StreamRepository.searchVideos(store.getLastSearch().ifBlank { "musique marocaine et internationale 2026" })
+                StreamRepository.fetchDiverseForYouFeed(store.getLastSearch())
             } else {
                 StreamRepository.fetchMoodFeed(chip)
             }
@@ -1898,8 +1898,8 @@ private fun YtMusicTrackRow(
             )
             Spacer(modifier = Modifier.height(2.dp))
             val sub = listOfNotNull(
-                item.channelName.takeIf { it.isNotBlank() },
-                item.viewsText.takeIf { it.isNotBlank() }
+                item.channelName.takeIf { it.isNotBlank() }?.let { "\u2066$it\u2069" },
+                item.viewsText.takeIf { it.isNotBlank() }?.let { "\u2066$it\u2069" }
             ).joinToString(" • ")
             Text(
                 text = sub,

@@ -1,6 +1,8 @@
 package com.bmtube.app.data
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -115,6 +117,57 @@ object StreamRepository {
         }
     }
 
+    private fun diversify(items: List<VideoItem>, maxPerChannel: Int = 2, limit: Int = 28): List<VideoItem> {
+        val seenIds = mutableSetOf<String>()
+        val channelCounts = mutableMapOf<String, Int>()
+        val result = mutableListOf<VideoItem>()
+        for (item in items) {
+            if (item.id in seenIds) continue
+            val chKey = item.channelName.trim().lowercase().ifBlank { item.id }
+            val count = channelCounts.getOrDefault(chKey, 0)
+            if (count >= maxPerChannel) continue
+            seenIds.add(item.id)
+            channelCounts[chKey] = count + 1
+            result.add(item)
+            if (result.size >= limit) break
+        }
+        return result
+    }
+
+    suspend fun fetchDiverseForYouFeed(lastSearch: String = ""): Result<List<VideoItem>> = withContext(Dispatchers.IO) {
+        runCatching {
+            ensureInit()
+            val queries = mutableListOf(
+                "musique marocaine hits 2026",
+                "hits français internationaux 2026",
+                "chill lounge acoustic music mix",
+                "afro house pop dance 2026"
+            )
+            val cleanedLast = lastSearch.trim()
+            if (cleanedLast.isNotBlank() && cleanedLast.length >= 3) {
+                queries.add(cleanedLast)
+            }
+
+            val buckets = queries.map { q ->
+                async {
+                    val items = searchVideos(q).getOrDefault(emptyList())
+                    val cap = if (q == cleanedLast) 2 else 6
+                    diversify(items, maxPerChannel = 1, limit = cap)
+                }
+            }.awaitAll()
+
+            // Interleave round-robin so every 4-row column mixes different genres & channels
+            val interleaved = mutableListOf<VideoItem>()
+            val maxLen = buckets.maxOfOrNull { it.size } ?: 0
+            for (i in 0 until maxLen) {
+                for (b in buckets) {
+                    if (i < b.size) interleaved.add(b[i])
+                }
+            }
+            diversify(interleaved, maxPerChannel = 2, limit = 28)
+        }
+    }
+
     suspend fun fetchMoodFeed(mood: String): Result<List<VideoItem>> = withContext(Dispatchers.IO) {
         when (mood) {
             "Tendances Maroc" -> fetchTrendingMorocco()
@@ -130,8 +183,8 @@ object StreamRepository {
             "Triste" -> searchVideos("musique triste calme piano")
             "Sommeil" -> searchVideos("sleep ambient calm rain music")
             "Concerts" -> searchVideos("concert live complet maroc")
-            else -> searchVideos("musique marocaine et internationale 2026")
-        }
+            else -> fetchDiverseForYouFeed()
+        }.map { list -> diversify(list, maxPerChannel = 2, limit = 25) }
     }
 
     suspend fun fetchTrendingMorocco(): Result<List<VideoItem>> = withContext(Dispatchers.IO) {
