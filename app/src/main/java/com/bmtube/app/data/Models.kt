@@ -29,7 +29,8 @@ data class LocalPlaylist(
 
 data class ResumeEntry(
     val video: VideoItem,
-    val positionMs: Long
+    val positionMs: Long,
+    val updatedAt: Long = System.currentTimeMillis()
 )
 
 data class OfflineTrack(
@@ -86,8 +87,7 @@ data class ResolvedStream(
 )
 
 data class UpdateCheckResult(
-    val currentVersion: String,
     val latestVersion: String,
-    val hasUpdate: Boolean,
-    val releaseUrl: String
+    val releaseUrl: String,
+    val isNewer: Boolean
 )
