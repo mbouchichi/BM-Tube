@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,6 +39,8 @@ fun WatchPlayerScreen(
     playerError: String?,
     isLiked: Boolean,
     isSubscribed: Boolean,
+    repeatOne: Boolean,
+    playbackSpeed: Float,
     sleepMinutesRemaining: Int,
     relatedVideos: List<VideoItem>,
     onMinimize: () -> Unit,
@@ -45,17 +48,26 @@ fun WatchPlayerScreen(
     onToggleAudioVideo: () -> Unit,
     onToggleLike: () -> Unit,
     onToggleSubscribe: () -> Unit,
+    onToggleRepeat: () -> Unit,
+    onCycleSpeed: () -> Unit,
+    onAddToPlaylist: () -> Unit,
     onDownloadAudio: () -> Unit,
     onCycleSleepTimer: () -> Unit,
     onEnterPip: () -> Unit,
-    onPlayRelated: (VideoItem) -> Unit
+    onPlayRelated: (VideoItem) -> Unit,
+    canPrevious: Boolean = false,
+    canNext: Boolean = false,
+    onPrevious: () -> Unit = {},
+    onNext: () -> Unit = {}
 ) {
+    val bg = MaterialTheme.colorScheme.background
+    val accent = MaterialTheme.colorScheme.primary
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(BmBackground)
+            .background(bg)
     ) {
-        // Zone vidéo / audio 16:9
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -64,7 +76,7 @@ fun WatchPlayerScreen(
             contentAlignment = Alignment.Center
         ) {
             if (isLoadingStream) {
-                CircularProgressIndicator(color = BmRed, modifier = Modifier.size(36.dp))
+                CircularProgressIndicator(color = accent, modifier = Modifier.size(36.dp))
             } else if (playerError != null) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -80,46 +92,86 @@ fun WatchPlayerScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     Button(
                         onClick = onRetry,
-                        colors = ButtonDefaults.buttonColors(containerColor = BmRed)
+                        colors = ButtonDefaults.buttonColors(containerColor = accent)
                     ) {
                         Text("Réessayer", color = Color.White, fontSize = 12.sp)
                     }
                 }
             } else if (audioOnly || video.isOffline) {
+                // Grande pochette tamisée en fond + contrôles audio épurés
+                if (video.thumbnailUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = video.thumbnailUrl,
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                        alpha = 0.25f
+                    )
+                }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(
                         imageVector = Icons.Rounded.Headphones,
                         contentDescription = null,
                         tint = BmEmerald,
-                        modifier = Modifier.size(46.dp)
+                        modifier = Modifier.size(44.dp)
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = if (video.isOffline) "Lecture hors-ligne" else "Mode audio seul actif",
+                        text = if (video.isOffline) "Lecture hors-ligne" else "Mode audio seul",
                         color = BmEmerald,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 13.sp
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = if (isPlaying) "Lecture en cours • écran éteint compatible" else "En pause",
-                        color = BmTextSecondary,
-                        fontSize = 11.sp
-                    )
                     Spacer(modifier = Modifier.height(10.dp))
-                    IconButton(
-                        onClick = {
-                            if (isPlaying) controller?.pause() else controller?.play()
-                        },
-                        modifier = Modifier
-                            .size(44.dp)
-                            .background(BmEmerald.copy(alpha = 0.2f), CircleShape)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = "Lecture / Pause",
-                            tint = Color.White
-                        )
+                        IconButton(
+                            onClick = onPrevious,
+                            enabled = canPrevious,
+                            modifier = Modifier.size(38.dp).background(Color.Black.copy(alpha = if (canPrevious) 0.55f else 0.25f), CircleShape)
+                        ) {
+                            Icon(
+                                Icons.Rounded.SkipPrevious,
+                                contentDescription = "Précédent",
+                                tint = if (canPrevious) Color.White else Color.White.copy(alpha = 0.4f)
+                            )
+                        }
+                        IconButton(
+                            onClick = { controller?.seekTo((controller.currentPosition - 10_000L).coerceAtLeast(0L)) },
+                            modifier = Modifier.size(36.dp).background(Color.Black.copy(alpha = 0.45f), CircleShape)
+                        ) {
+                            Icon(Icons.Rounded.Replay10, contentDescription = "-10s", tint = Color.White)
+                        }
+                        IconButton(
+                            onClick = { if (isPlaying) controller?.pause() else controller?.play() },
+                            modifier = Modifier.size(52.dp).background(BmEmerald.copy(alpha = 0.9f), CircleShape)
+                        ) {
+                            Icon(
+                                imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = "Lecture / Pause",
+                                tint = Color.Black,
+                                modifier = Modifier.size(30.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = { controller?.seekTo((controller.currentPosition + 10_000L)) },
+                            modifier = Modifier.size(36.dp).background(Color.Black.copy(alpha = 0.45f), CircleShape)
+                        ) {
+                            Icon(Icons.Rounded.Forward10, contentDescription = "+10s", tint = Color.White)
+                        }
+                        IconButton(
+                            onClick = onNext,
+                            enabled = canNext,
+                            modifier = Modifier.size(38.dp).background(Color.Black.copy(alpha = if (canNext) 0.55f else 0.25f), CircleShape)
+                        ) {
+                            Icon(
+                                Icons.Rounded.SkipNext,
+                                contentDescription = "Suivant",
+                                tint = if (canNext) Color.White else Color.White.copy(alpha = 0.4f)
+                            )
+                        }
                     }
                 }
             } else if (controller != null) {
@@ -135,7 +187,6 @@ fun WatchPlayerScreen(
                 )
             }
 
-            // Bouton réduire
             IconButton(
                 onClick = onMinimize,
                 modifier = Modifier
@@ -147,7 +198,6 @@ fun WatchPlayerScreen(
                 Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Réduire", tint = Color.White)
             }
 
-            // Bouton fenêtre flottante (PiP) en mode vidéo
             if (!audioOnly && !video.isOffline) {
                 IconButton(
                     onClick = onEnterPip,
@@ -162,7 +212,6 @@ fun WatchPlayerScreen(
             }
         }
 
-        // Infos + boutons d'action + vidéos suivantes
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(14.dp),
@@ -187,72 +236,83 @@ fun WatchPlayerScreen(
             }
 
             item {
-                // Barre d'actions compacte
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilterChip(
-                        selected = isLiked,
-                        onClick = onToggleLike,
-                        label = { Text(if (isLiked) "Aimé" else "J'aime", fontSize = 11.sp) },
-                        leadingIcon = {
-                            Icon(Icons.Rounded.ThumbUp, contentDescription = null, modifier = Modifier.size(15.dp))
-                        }
-                    )
-
-                    FilterChip(
-                        selected = isSubscribed,
-                        onClick = onToggleSubscribe,
-                        label = { Text(if (isSubscribed) "Abonné" else "S'abonner", fontSize = 11.sp) }
-                    )
-
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                        FilterChip(
+                            selected = isLiked,
+                            onClick = onToggleLike,
+                            label = { Text(if (isLiked) "Aimé" else "J'aime", fontSize = 11.sp) },
+                            leadingIcon = { Icon(Icons.Rounded.ThumbUp, contentDescription = null, modifier = Modifier.size(15.dp)) }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = isSubscribed,
+                            onClick = onToggleSubscribe,
+                            label = { Text(if (isSubscribed) "Abonné" else "S'abonner", fontSize = 11.sp) }
+                        )
+                    }
                     if (!video.isOffline) {
+                        item {
+                            AssistChip(
+                                onClick = onToggleAudioVideo,
+                                label = { Text(if (audioOnly) "Audio" else "Vidéo", fontSize = 11.sp) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = if (audioOnly) Icons.Rounded.Headphones else Icons.Rounded.Videocam,
+                                        contentDescription = null,
+                                        tint = if (audioOnly) BmEmerald else BmSky,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            )
+                        }
+                        item {
+                            AssistChip(
+                                onClick = onAddToPlaylist,
+                                label = { Text("Playlist", fontSize = 11.sp) },
+                                leadingIcon = { Icon(Icons.Rounded.PlaylistAdd, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                            )
+                        }
+                        item {
+                            AssistChip(
+                                onClick = onDownloadAudio,
+                                label = { Text("Télécharger", fontSize = 11.sp) },
+                                leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null, tint = BmSky, modifier = Modifier.size(15.dp)) }
+                            )
+                        }
+                    }
+                    item {
                         AssistChip(
-                            onClick = onToggleAudioVideo,
-                            label = { Text(if (audioOnly) "Audio" else "Vidéo", fontSize = 11.sp) },
+                            onClick = onCycleSpeed,
+                            label = { Text("${playbackSpeed}×", fontSize = 11.sp) },
+                            leadingIcon = { Icon(Icons.Rounded.Speed, contentDescription = null, modifier = Modifier.size(15.dp)) }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = repeatOne,
+                            onClick = onToggleRepeat,
+                            label = { Text("Boucle", fontSize = 11.sp) },
+                            leadingIcon = { Icon(Icons.Rounded.RepeatOne, contentDescription = null, modifier = Modifier.size(15.dp)) }
+                        )
+                    }
+                    item {
+                        AssistChip(
+                            onClick = onCycleSleepTimer,
+                            label = {
+                                Text(if (sleepMinutesRemaining > 0) "Veille ${sleepMinutesRemaining}m" else "Minuteur", fontSize = 11.sp)
+                            },
                             leadingIcon = {
                                 Icon(
-                                    imageVector = if (audioOnly) Icons.Rounded.Headphones else Icons.Rounded.Videocam,
+                                    Icons.Rounded.Bedtime,
                                     contentDescription = null,
-                                    tint = if (audioOnly) BmEmerald else BmSky,
+                                    tint = if (sleepMinutesRemaining > 0) BmEmerald else BmTextSecondary,
                                     modifier = Modifier.size(15.dp)
                                 )
                             }
                         )
                     }
-                }
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (!video.isOffline) {
-                        AssistChip(
-                            onClick = onDownloadAudio,
-                            label = { Text("Télécharger audio", fontSize = 11.sp) },
-                            leadingIcon = {
-                                Icon(Icons.Rounded.Download, contentDescription = null, tint = BmSky, modifier = Modifier.size(15.dp))
-                            }
-                        )
-                    }
-
-                    AssistChip(
-                        onClick = onCycleSleepTimer,
-                        label = {
-                            Text(
-                                text = if (sleepMinutesRemaining > 0) "Veille : ${sleepMinutesRemaining} min" else "Minuteur",
-                                fontSize = 11.sp
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                Icons.Rounded.Bedtime,
-                                contentDescription = null,
-                                tint = if (sleepMinutesRemaining > 0) BmEmerald else BmTextSecondary,
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
-                    )
                 }
             }
 
@@ -260,12 +320,7 @@ fun WatchPlayerScreen(
                 item {
                     HorizontalDivider(color = BmSurfaceAlt)
                     Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "À suivre",
-                        color = BmTextPrimary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Text("À suivre", color = BmTextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
 
                 items(relatedVideos, key = { it.id }) { item ->

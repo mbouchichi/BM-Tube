@@ -10,6 +10,8 @@ import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.downloader.Request as ExtractorRequest
 import org.schabi.newpipe.extractor.downloader.Response as ExtractorResponse
+import org.schabi.newpipe.extractor.localization.ContentCountry
+import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import java.util.concurrent.TimeUnit
@@ -59,7 +61,11 @@ object StreamRepository {
         if (!initialized) {
             synchronized(this) {
                 if (!initialized) {
-                    NewPipe.init(OkHttpDownloader())
+                    NewPipe.init(
+                        OkHttpDownloader(),
+                        Localization("fr", "MA"),
+                        ContentCountry("MA")
+                    )
                     initialized = true
                 }
             }
@@ -91,6 +97,21 @@ object StreamRepository {
         }
     }
 
+    suspend fun fetchTrendingMorocco(): Result<List<VideoItem>> = withContext(Dispatchers.IO) {
+        runCatching {
+            ensureInit()
+            val kiosk = ServiceList.YouTube.kioskList.defaultKioskExtractor
+            kiosk.fetchPage()
+            kiosk.initialPage.items
+                .filterIsInstance<StreamInfoItem>()
+                .take(25)
+                .map { it.toVideoItem() }
+        }.recoverCatching {
+            // Repli propre si le flux Tendances est indisponible
+            searchVideos("tendances maroc musique").getOrThrow()
+        }
+    }
+
     suspend fun fetchChannelVideos(channelUrl: String): Result<List<VideoItem>> = withContext(Dispatchers.IO) {
         runCatching {
             ensureInit()
@@ -110,9 +131,12 @@ object StreamRepository {
         runCatching {
             ensureInit()
             val info = StreamInfo.getInfo(ServiceList.YouTube, videoUrl)
-            val bestAudio = info.audioStreams
+            val chosenAudio = info.audioStreams
+                .filter { it.format?.suffix.equals("m4a", ignoreCase = true) || it.format?.mimeType?.contains("mp4", ignoreCase = true) == true }
                 .maxByOrNull { it.averageBitrate }
-                ?.content
+                ?: info.audioStreams.maxByOrNull { it.averageBitrate }
+            val bestAudio = chosenAudio?.content
+            val audioExt = chosenAudio?.format?.suffix?.lowercase()?.takeIf { it.isNotBlank() } ?: "m4a"
             val bestMuxedVideo = info.videoStreams
                 .filter { it.height <= 1080 }
                 .maxByOrNull { it.height }
@@ -123,7 +147,7 @@ object StreamRepository {
 
             val related = info.relatedItems
                 .filterIsInstance<StreamInfoItem>()
-                .take(12)
+                .take(15)
                 .map { it.toVideoItem() }
 
             ResolvedStream(
@@ -133,6 +157,7 @@ object StreamRepository {
                 durationSec = info.duration.coerceAtLeast(0),
                 thumbnailUrl = info.thumbnails.maxByOrNull { it.width }?.url.orEmpty(),
                 audioStreamUrl = bestAudio ?: bestVideoWithSound,
+                audioExt = audioExt,
                 videoStreamUrl = bestVideoWithSound ?: bestAudio,
                 relatedItems = related
             )

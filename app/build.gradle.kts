@@ -14,12 +14,9 @@ android {
         applicationId = "com.bmtube.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 4
-        versionName = "2.0.0"
+        versionCode = 6
+        versionName = "3.1.0"
 
-        vectorDrawables {
-            useSupportLibrary = true
-        }
     }
 
     val keystorePath = System.getenv("KEYSTORE_PATH")
@@ -36,7 +33,8 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -48,7 +46,7 @@ android {
             }
         }
         debug {
-            applicationIdSuffix = ""
+            isMinifyEnabled = false
         }
     }
 

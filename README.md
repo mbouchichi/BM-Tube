@@ -1,22 +1,17 @@
-# BM-Tube v2.0
+# BM-Tube v3.1
 
-Application Android personnelle pour regarder et écouter tes vidéos en arrière-plan, écran éteint et sans publicité.
+Application Android personnelle pour regarder et écouter tes vidéos et musiques en arrière-plan, écran éteint et sans publicité.
 
-## Nouveautés de la version 2.0
-- **4 onglets épurés** : *Accueil*, *Abonnements*, *Hors-ligne* et *Vous* (l'onglet *Courts* vide a été retiré).
-- **Synchronisation complète avec l'écran verrouillé et Bluetooth** (`Player.Listener` connecté au service Media3).
-- **Bascule instantanée Audio ↔ Vidéo sans repartir à 00:00** (garde ta position exacte en cours).
-- **Lecture automatique des vidéos suivantes** (*À suivre*) pour continuer l'écoute écran éteint.
-- **Vrai bouton Retour Android** qui réduit le lecteur en mini-lecteur au lieu de fermer l'application.
-- **Mode mini-fenêtre flottante (PiP)** quand tu appuies sur le bouton *Accueil* pendant une vidéo.
-- **Vrais abonnements locaux avec liste des vidéos de chaque chaîne**.
-- **Vrai téléchargement audio hors-ligne** (lisible directement depuis *Hors-ligne*, même sans Internet).
-- **Minuteur de veille** (15 / 30 / 60 min) et interrupteur **Écoute écran éteint** réellement actif.
-- **Demande propre de permission Notifications** sur Android 13+ et raccourci **Batterie non restreinte**.
-- **Module vidéo à jour (`v0.27.1`)** + vérification mensuelle automatique sur GitHub.
+## Nouveautés & corrections de la version 3.1
 
-## Déploiement sur GitHub
-1. Remplace les fichiers de ton dépôt `BM-Tube` par le contenu de ce dossier (ne touche pas à tes 4 secrets GitHub déjà enregistrés !).
-2. Vérifie que `.gitignore` et `.github/workflows/` sont bien présents (l'import web GitHub ignore parfois les dossiers commençant par `.`).
-3. Ouvre l'onglet **Actions → Build BM-Tube APK** : la compilation démarre automatiquement.
-4. Télécharge `BM-Tube.apk` et installe-le **par-dessus** la version précédente (même clé de signature).
+- **Contrôles Précédent / Suivant fiables partout** : `PlaybackService.kt` expose désormais les boutons *Précédent* et *Suivant* sur l'écran verrouillé et les écouteurs Bluetooth, avec enchaînement automatique dans les playlists, les titres hors-ligne et les recommandations.
+- **Partage direct depuis YouTube** : partage n'importe quel lien `youtube.com` / `youtu.be` / `music.youtube.com` vers BM-Tube (`ACTION_SEND` & `ACTION_VIEW`).
+- **Téléchargements audio fiables** : sélection prioritaire des flux `m4a`/`mp4`, détection réelle de l'extension (`m4a`/`webm`) et en-tête `User-Agent` transmis à `DownloadManager`.
+- **Projet allégé & R8 activé** : suppression de `assets/ic_bm_tube_512.png` (306 Ko inutilisés), suppression des options Gradle obsolètes, activation de `isMinifyEnabled = true` et `isShrinkResources = true` avec règles ProGuard adaptées à `NewPipeExtractor`.
+- **Interface épurée** : badge de version déplacé dans *Vous*, libellés sans jargon technique et gestion fluide de l'audio/vidéo en conservant la position exacte.
+
+## Compilation automatique sur GitHub
+
+1. Dépose **l'ensemble des fichiers** de ce projet dans ton dépôt `mbouchichi/BM-Tube`.
+2. Conserve `.gitignore`, les deux workflows dans `.github/workflows/` et tes **4 secrets existants** (`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`).
+3. Récupère `BM-Tube.apk` dans l'onglet **Actions** → dernier run → **Artifacts** (`BM-Tube-APK`).

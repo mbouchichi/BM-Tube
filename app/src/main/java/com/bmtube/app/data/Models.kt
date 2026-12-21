@@ -18,6 +18,18 @@ data class ChannelSubscription(
     val url: String
 )
 
+data class LocalPlaylist(
+    val id: String,
+    val name: String,
+    val items: List<VideoItem>
+)
+
+data class ResumeEntry(
+    val video: VideoItem,
+    val positionMs: Long,
+    val updatedAt: Long
+)
+
 data class OfflineTrack(
     val fileName: String,
     val title: String,
@@ -32,6 +44,13 @@ data class ResolvedStream(
     val durationSec: Long,
     val thumbnailUrl: String,
     val audioStreamUrl: String?,
+    val audioExt: String = "m4a",
     val videoStreamUrl: String?,
     val relatedItems: List<VideoItem>
+)
+
+data class UpdateCheckResult(
+    val latestVersion: String,
+    val releaseUrl: String,
+    val isNewer: Boolean
 )
