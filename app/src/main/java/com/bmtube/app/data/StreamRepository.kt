@@ -134,25 +134,54 @@ object StreamRepository {
         return result
     }
 
-    suspend fun fetchDiverseForYouFeed(lastSearch: String = ""): Result<List<VideoItem>> = withContext(Dispatchers.IO) {
+    private val moroccanPools = listOf(
+        "musique marocaine hits 2026",
+        "rap marocain nouveau 2026",
+        "chaabi rai marocain mix",
+        "pop marocaine clips officiels"
+    )
+    private val intlPools = listOf(
+        "hits français internationaux 2026",
+        "top chansons pop 2026",
+        "musique latine afrobeat 2026",
+        "classic hits remix 2026"
+    )
+    private val chillPools = listOf(
+        "chill lounge acoustic music mix",
+        "lofi study relax beats",
+        "jazz cafe smooth music",
+        "deep house sunset mix"
+    )
+    private val energyPools = listOf(
+        "afro house pop dance 2026",
+        "electro club hits 2026",
+        "hip hop rnb playlist 2026",
+        "workout energy music mix"
+    )
+
+    suspend fun fetchDiverseForYouFeed(
+        lastSearch: String = "",
+        forceShuffle: Boolean = false
+    ): Result<List<VideoItem>> = withContext(Dispatchers.IO) {
         runCatching {
             ensureInit()
             val queries = mutableListOf(
-                "musique marocaine hits 2026",
-                "hits français internationaux 2026",
-                "chill lounge acoustic music mix",
-                "afro house pop dance 2026"
+                if (forceShuffle) moroccanPools.random() else moroccanPools.first(),
+                if (forceShuffle) intlPools.random() else intlPools.first(),
+                if (forceShuffle) chillPools.random() else chillPools.first(),
+                if (forceShuffle) energyPools.random() else energyPools.first()
             )
             val cleanedLast = lastSearch.trim()
-            if (cleanedLast.isNotBlank() && cleanedLast.length >= 3) {
+            if (cleanedLast.isNotBlank() && cleanedLast.length >= 3 && !forceShuffle) {
                 queries.add(cleanedLast)
             }
 
             val buckets = queries.map { q ->
                 async {
                     val items = searchVideos(q).getOrDefault(emptyList())
-                    val cap = if (q == cleanedLast) 2 else 6
-                    diversify(items, maxPerChannel = 1, limit = cap)
+                    val ordered = if (forceShuffle) items.shuffled() else items
+                    val cap = if (q == cleanedLast) 2 else 7
+                    diversify(ordered, maxPerChannel = 1, limit = cap)
                 }
             }.awaitAll()
 
@@ -164,11 +193,12 @@ object StreamRepository {
                     if (i < b.size) interleaved.add(b[i])
                 }
             }
-            diversify(interleaved, maxPerChannel = 2, limit = 28)
+            val finalList = diversify(interleaved, maxPerChannel = 2, limit = 28)
+            if (forceShuffle) finalList.shuffled() else finalList
         }
     }
 
-    suspend fun fetchMoodFeed(mood: String): Result<List<VideoItem>> = withContext(Dispatchers.IO) {
+    suspend fun fetchMoodFeed(mood: String, forceShuffle: Boolean = false): Result<List<VideoItem>> = withContext(Dispatchers.IO) {
         when (mood) {
             "Tendances Maroc" -> fetchTrendingMorocco()
             "Podcasts" -> searchVideos("podcast maroc francais business tech")
@@ -184,7 +214,7 @@ object StreamRepository {
             "Sommeil" -> searchVideos("sleep ambient calm rain music")
             "Concerts" -> searchVideos("concert live complet maroc")
             else -> fetchDiverseForYouFeed()
-        }.map { list -> diversify(list, maxPerChannel = 2, limit = 25) }
+        }.map { list -> diversify(if (forceShuffle) list.shuffled() else list, maxPerChannel = 2, limit = 25) }
     }
 
     suspend fun fetchTrendingMorocco(): Result<List<VideoItem>> = withContext(Dispatchers.IO) {

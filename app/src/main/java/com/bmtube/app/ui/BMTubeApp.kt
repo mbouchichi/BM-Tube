@@ -25,6 +25,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshContainer
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,6 +79,7 @@ private val HOME_CHIPS = listOf(
 )
 private val SPEED_STEPS = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BMTubeApp(
     inPipMode: Boolean,
@@ -383,20 +387,29 @@ fun BMTubeApp(
         }
     }
 
-    fun loadChip(chip: String) {
+    val pullRefreshState = rememberPullToRefreshState()
+
+    fun loadChip(chip: String, isRefresh: Boolean = false) {
         activeChip = chip
-        feedLoading = true
+        if (!isRefresh) feedLoading = true
         feedError = null
         scope.launch {
             val result = if (chip == "Pour toi") {
-                StreamRepository.fetchDiverseForYouFeed(store.getLastSearch())
+                StreamRepository.fetchDiverseForYouFeed(store.getLastSearch(), forceShuffle = isRefresh)
             } else {
-                StreamRepository.fetchMoodFeed(chip)
+                StreamRepository.fetchMoodFeed(chip, forceShuffle = isRefresh)
             }
             result
                 .onSuccess { feedVideos = it }
                 .onFailure { feedError = "Impossible de charger ce fil pour le moment." }
             feedLoading = false
+            pullRefreshState.endRefresh()
+        }
+    }
+
+    LaunchedEffect(pullRefreshState.isRefreshing) {
+        if (pullRefreshState.isRefreshing) {
+            loadChip(activeChip, isRefresh = true)
         }
     }
 
@@ -547,7 +560,7 @@ fun BMTubeApp(
                             offlineTracks = MediaProcessor.listAllOfflineMedia(context)
                             Toast.makeText(context, "Audio enregistré : ${it.name}", Toast.LENGTH_SHORT).show()
                         }
-                        .onFailure { Toast.makeText(context, "Échec : ${it.localizedMessage?.take(60)}", Toast.LENGTH_SHORT).show() }
+                        .onFailure { Toast.makeText(context, "Échec : ${it.localizedMessage?.take(140) ?: "Erreur inconnue"}", Toast.LENGTH_LONG).show() }
                     isDownloading = false
                 }
             },
@@ -560,7 +573,7 @@ fun BMTubeApp(
                             offlineTracks = MediaProcessor.listAllOfflineMedia(context)
                             Toast.makeText(context, "Vidéo enregistrée : ${it.name}", Toast.LENGTH_SHORT).show()
                         }
-                        .onFailure { Toast.makeText(context, "Échec : ${it.localizedMessage?.take(60)}", Toast.LENGTH_SHORT).show() }
+                        .onFailure { Toast.makeText(context, "Échec : ${it.localizedMessage?.take(140) ?: "Erreur inconnue"}", Toast.LENGTH_LONG).show() }
                     isDownloading = false
                 }
             },
@@ -1068,7 +1081,13 @@ fun BMTubeApp(
                     } else {
                         when (activeTab) {
                             BmTab.HOME -> {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .nestedScroll(pullRefreshState.nestedScrollConnection)
+                                ) {
                                 LazyColumn(
+                                    modifier = Modifier.fillMaxSize(),
                                     verticalArrangement = Arrangement.spacedBy(22.dp),
                                     contentPadding = PaddingValues(bottom = 24.dp)
                                 ) {
@@ -1298,9 +1317,21 @@ fun BMTubeApp(
                                         }
                                     }
                                 }
+                                PullToRefreshContainer(
+                                    state = pullRefreshState,
+                                    modifier = Modifier.align(Alignment.TopCenter),
+                                    containerColor = Color(0xFF212124),
+                                    contentColor = Color.White
+                                )
+                                }
                             }
 
                             BmTab.EXPLORE -> {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .nestedScroll(pullRefreshState.nestedScrollConnection)
+                                ) {
                                 LazyColumn(
                                     verticalArrangement = Arrangement.spacedBy(20.dp),
                                     contentPadding = PaddingValues(14.dp, 4.dp, 14.dp, 24.dp)
@@ -1401,6 +1432,13 @@ fun BMTubeApp(
                                     } else {
                                         item { YtMusicLoadingSkeleton() }
                                     }
+                                }
+                                PullToRefreshContainer(
+                                    state = pullRefreshState,
+                                    modifier = Modifier.align(Alignment.TopCenter),
+                                    containerColor = Color(0xFF212124),
+                                    contentColor = Color.White
+                                )
                                 }
                             }
 

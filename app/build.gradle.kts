@@ -14,8 +14,8 @@ android {
         applicationId = "com.bmtube.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 9
-        versionName = "5.1.0"
+        versionCode = 11
+        versionName = "5.3.0"
 
     }
 
