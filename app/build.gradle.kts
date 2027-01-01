@@ -4,7 +4,7 @@ plugins {
 }
 
 // Version du module de récupération vidéo (vérifiée automatiquement chaque mois)
-val extractorVersion = "v0.27.1"
+val extractorVersion = "v0.27.3"
 
 android {
     namespace = "com.bmtube.app"
